@@ -27,7 +27,7 @@ All instances are deployed **without public IPs** and are managed through the AW
 
 ### 2. **Provision Security Groups**
 
-We define minimal security groups to enforce least privilege - port 443 needs to be open.
+We define minimal security groups to enforce least privilege - port 443 needs to be open for egress.
 
 ```hcl
 resource "aws_security_group" "ec2_sg" {

@@ -6,10 +6,11 @@ from inline SVG, so a `prefers-color-scheme` media query inside the document is
 silently dropped. The README pairs them with <picture>, which GitHub honours.
 
 A README diagram is studied, not narrated, so it is COMPLETE rather than
-minimal: the admin, Systems Manager with its two command documents, the
-instance profile, both private instances, and the NAT gateway their SSM
-agents reach the service through are all on it.
-Run:  python3 make_diagram.py
+minimal: the admin, Systems Manager, the Run Command documents, the instance
+profile, both private instances, the NAT gateway their agents dial out
+through, the session log group and the RDP secret are all on it.
+
+Run:  python3 -B make_diagram.py
 """
 
 import os
@@ -22,9 +23,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 NW, NH = 420, 110                          # node width, height
 GUTTER = 140                               # between columns: room for a label
 MARGIN = 40
-COL = [MARGIN + i * (NW + GUTTER) for i in range(3)]
+SIDE = 150                                  # outer room for side edges
+COL = [SIDE + i * (NW + GUTTER) for i in range(3)]
 ROW = [40 + i * 200 for i in range(3)]
-W = MARGIN * 2 + NW * 3 + GUTTER * 2
+W = SIDE * 2 + NW * 3 + GUTTER * 2
 H = ROW[-1] + NH + 40 + 0
 TITLE_PX, SUB_PX, EDGE_PX = 26, 17, 16
 
@@ -102,56 +104,73 @@ def gutter_y(r):
 # ------------------------------------------------------------------------------
 # Layout
 # ------------------------------------------------------------------------------
-# The admin at the top uses Systems Manager below. Both instances sit along
-# the bottom with no public IPs; their agents dial out through the NAT gateway
-# between them, up to Systems Manager. The instance profile is top left, the
-# command documents top right.
+# The admin at the top uses Systems Manager below for shells, port forwards
+# and Fleet Manager Remote Desktop. Both instances sit along the bottom with
+# no public IPs and no inbound rules; their agents dial out through the NAT
+# gateway between them. The session log group (top left) is fed by the
+# agents; the RDP secret (top right) is read by the Windows boot script.
 #
 # id: (x, y, colour key, icon, title, subtitle[, "dashed"])
 NODES.update({
+    "logs":     (COL[0], ROW[0], "store", "database", "/aws/ssm/sessions-<suffix>",
+                 "CloudWatch Logs, both instances, 7 days"),
     "admin":    (COL[1], ROW[0], "navy", "monitor", "Admin",
-                 "AWS console or CLI"),
-    "role":     (COL[0], ROW[1], "purple", "key", "EC2SSMProfile",
-                 "AmazonSSMManagedInstanceCore"),
+                 "console, CLI + session-manager-plugin"),
+    "secret":   (COL[2], ROW[0], "purple", "key", "ssm-rdpadmin-<suffix>",
+                 "Secrets Manager: rdpadmin password"),
+    "role":     (COL[0], ROW[1], "purple", "key", "EC2SSMProfile-<suffix>",
+                 "SSM core, session logs, read secret"),
     "ssm":      (COL[1], ROW[1], "amber", "route", "Systems Manager",
-                 "Session Manager, Run Command"),
-    "docs":     (COL[2], ROW[1], "navy", "file", "SSM documents",
+                 "Session Manager, Run Command, Fleet Mgr"),
+    "docs":     (COL[2], ROW[1], "navy", "file", "Run Command documents",
                  "InstallApacheOnUbuntu, InstallIIS"),
-    "ubuntu":   (COL[0], ROW[2], "blue", "terminal", "ubuntu-instance",
-                 "Ubuntu 24.04, t2.micro, private"),
+    "ubuntu":   (COL[0], ROW[2], "blue", "terminal", "ubuntu-instance-<suffix>",
+                 "26.04, t3.micro, Apache, 0 inbound"),
     "nat":      (COL[1], ROW[2], "navy", "network", "ssm-nat-gateway",
-                 "outbound 443 for the agents"),
-    "windows":  (COL[2], ROW[2], "blue", "monitor", "windows-instance",
-                 "Windows Server 2022, t2.medium"),
+                 "public subnet, outbound only"),
+    "windows":  (COL[2], ROW[2], "blue", "monitor", "windows-instance-<suffix>",
+                 "Server 2025, t3.medium, IIS, 0 inbound"),
 })
 
-ad, rl, sm, dc = _r("admin"), _r("role"), _r("ssm"), _r("docs")
+lg, ad, sc = _r("logs"), _r("admin"), _r("secret")
+rl, sm, dc = _r("role"), _r("ssm"), _r("docs")
 ub, nat, wn = _r("ubuntu"), _r("nat"), _r("windows")
+
+# Side edges run down the outer margins, clear of the grid.
+LX, RX = COL[0] - 30, COL[2] + NW + 30
 
 # id: (path, colour key, label, label_x, label_y, anchor[, "dashed"])
 EDGES = {
     "e_start":  (f"M{ad[4]},{ad[3]} V{sm[1] - 5}", "line",
-                 "start-session", ad[4] + 14, gutter_y(0) + 6, "start"),
+                 "shell, port forward, RDP", ad[4] + 14, gutter_y(0) + 6,
+                 "start"),
     "e_docs":   (f"M{dc[0]},{dc[5]} H{sm[2] + 5}", "navy",
                  "send-command", gutter_x(1), dc[5] - 12, "middle"),
     "e_role":   (f"M{rl[4]},{rl[3]} V{ub[1] - 5}", "purple",
-                 "attached", rl[4] + 14, gutter_y(1) + 6, "start"),
+                 "both instances", rl[4] + 14, gutter_y(1) + 6, "start"),
     "e_ub":     (f"M{ub[2]},{ub[5]} H{nat[0] - 5}", "line",
                  "agent", gutter_x(0), ub[5] - 12, "middle"),
     "e_wn":     (f"M{wn[0]},{wn[5]} H{nat[2] + 5}", "line",
                  "agent", gutter_x(1), wn[5] - 12, "middle"),
     "e_out":    (f"M{nat[4]},{nat[1]} V{sm[3] + 5}", "line",
-                 "HTTPS", nat[4] + 14, gutter_y(1) + 6, "start"),
+                 "HTTPS out", nat[4] + 14, gutter_y(1) + 6, "start"),
+    "e_logs":   (f"M{ub[0]},{ub[5]} H{LX} V{lg[5]} H{lg[0] - 5}", "store",
+                 "transcripts", LX + 10, gutter_y(1) + 6, "start"),
+    "e_secret": (f"M{wn[2]},{wn[5]} H{RX} V{sc[5]} H{sc[2] + 5}", "purple",
+                 "reads at boot", RX - 10, gutter_y(1) + 6, "end"),
 }
 
-ALT = ("An admin opens sessions through Systems Manager from the AWS console or "
-       "CLI. A Ubuntu 24.04 t2.micro instance and a Windows Server 2022 "
-       "t2.medium instance sit in private subnets of ssm-vpc with no public "
-       "IPs; both carry the EC2SSMProfile instance profile with "
-       "AmazonSSMManagedInstanceCore, and their SSM agents connect out over "
-       "HTTPS through the ssm-nat-gateway. Two custom Command documents, "
-       "InstallApacheOnUbuntu and InstallIIS, can be run on them with Run "
-       "Command.")
+ALT = ("An admin uses Systems Manager from the AWS console or the CLI with the "
+       "session-manager-plugin for shell sessions, port forwarding and Fleet "
+       "Manager Remote Desktop. A Ubuntu 26.04 t3.micro instance running Apache "
+       "and a Windows Server 2025 t3.medium instance running IIS sit in private "
+       "subnets with no public IPs and a security group with zero inbound "
+       "rules; both carry the suffixed EC2SSMProfile instance profile, and "
+       "their SSM agents connect out over HTTPS through the ssm-nat-gateway. "
+       "Run Command installs the web servers from the InstallApacheOnUbuntu and "
+       "InstallIIS documents. Session transcripts from both instances stream "
+       "to the /aws/ssm/sessions log group in CloudWatch Logs, and the Windows "
+       "instance reads the rdpadmin password from Secrets Manager at boot.")
 
 # ------------------------------------------------------------------------------
 # Rendering
@@ -222,6 +241,7 @@ def build(t):
 
 
 def main():
+    """Write architecture-light.svg and architecture-dark.svg next to this file."""
     for name, theme in THEMES.items():
         path = os.path.join(HERE, f"architecture-{name}.svg")
         with open(path, "w", encoding="utf-8") as fh:

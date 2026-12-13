@@ -1,40 +1,32 @@
 #!/bin/bash
+# ==============================================================================
+# check_env.sh - confirm the tools and AWS credentials the lab needs.
+# session-manager-plugin is required for CLI shells and port forwarding; the
+# aws CLI alone cannot open a session.
+# ==============================================================================
+set -euo pipefail
 
 echo "NOTE: Validating that required commands are found in your PATH."
-# List of required commands
-commands=("aws" "jq" "terraform")
 
-# Flag to track if all commands are found
 all_found=true
-
-# Iterate through each command and check if it's available
-for cmd in "${commands[@]}"; do
-  if ! command -v "$cmd" &> /dev/null; then
+for cmd in aws jq terraform session-manager-plugin; do
+  if command -v "$cmd" > /dev/null 2>&1; then
+    echo "NOTE: $cmd is found in the current PATH."
+  else
     echo "ERROR: $cmd is not found in the current PATH."
     all_found=false
-  else
-    echo "NOTE: $cmd is found in the current PATH."
   fi
 done
 
-# Final status
-if [ "$all_found" = true ]; then
-  echo "NOTE: All required commands are available."
-else
+if [[ "$all_found" != true ]]; then
   echo "ERROR: One or more commands are missing."
   exit 1
 fi
+echo "NOTE: All required commands are available."
 
 echo "NOTE: Checking AWS cli connection."
-
-aws sts get-caller-identity --query "Account" --output text >> /dev/null
-
-# Check the return code of the login command
-if [ $? -ne 0 ]; then
-  echo "ERROR: Failed to connect to AWS. Please check your credentials and environment variables."
+if ! aws sts get-caller-identity --query Account --output text > /dev/null; then
+  echo "ERROR: Failed to connect to AWS. Please check your credentials."
   exit 1
-else
-  echo "NOTE: Successfully logged into AWS."
 fi
-
-
+echo "NOTE: Successfully logged into AWS."

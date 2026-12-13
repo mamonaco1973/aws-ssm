@@ -1,16 +1,15 @@
 #!/bin/bash
+# ==============================================================================
+# destroy.sh - tear the lab down. The secret has no recovery window and the
+# session preferences document is only in state if the lab created it, so
+# nothing that pre-dated the lab is removed.
+# ==============================================================================
+set -euo pipefail
 
-# Set the default AWS region to us-east-2 for all AWS CLI and Terraform operations.
+# Export both: the CLI prefers AWS_REGION when the caller has it set.
+export AWS_REGION=us-east-2
 export AWS_DEFAULT_REGION=us-east-2
+cd "$(dirname "$0")"
 
-# Navigate to the directory containing the Terraform configuration for SSM resources.
-cd 01-ssm
-
-# Initialize the Terraform working directory (downloads providers and sets up backend).
-terraform init
-
-# Destroy all Terraform-managed infrastructure in this directory without prompting for confirmation.
-terraform destroy -auto-approve
-
-# Return to the parent directory after destroying resources.
-cd ..
+terraform -chdir=01-ssm init -input=false
+terraform -chdir=01-ssm destroy -auto-approve -input=false
